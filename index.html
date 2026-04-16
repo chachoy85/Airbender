@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Airtable base schema &amp; links</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --text: #e7ecf3;
+      --muted: #9aa7b8;
+      --accent: #3b82f6;
+      --accent-dim: #2563eb;
+      --border: #2d3a4d;
+      --ok: #22c55e;
+      --err: #f87171;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fb;
+        --panel: #ffffff;
+        --text: #0f172a;
+        --muted: #64748b;
+        --border: #e2e8f0;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 1.5rem 1rem 3rem;
+    }
+    h1 { font-size: 1.35rem; font-weight: 650; margin: 0 0 0.35rem; }
+    .sub { color: var(--muted); font-size: 0.92rem; margin: 0 0 1.25rem; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.1rem;
+      margin-bottom: 1rem;
+    }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.35rem; color: var(--muted); }
+    input[type="text"], input[type="password"], textarea {
+      width: 100%;
+      padding: 0.55rem 0.65rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    textarea { min-height: 4.5rem; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .row { display: grid; gap: 0.75rem; }
+    @media (min-width: 720px) {
+      .row.cols-2 { grid-template-columns: 1fr 1fr; }
+    }
+    .checks { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: center; margin-top: 0.75rem; }
+    .checks label { display: flex; align-items: center; gap: 0.45rem; font-weight: 500; color: var(--text); margin: 0; cursor: pointer; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.85rem; }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 0.55rem 0.95rem;
+      font-weight: 600;
+      font-size: 0.92rem;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .hint { font-size: 0.82rem; color: var(--muted); margin-top: 0.35rem; }
+    .status { margin-top: 0.75rem; font-size: 0.9rem; }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+    .table-wrap { overflow: auto; margin-top: 0.75rem; max-height: 55vh; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { padding: 0.45rem 0.55rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { position: sticky; top: 0; background: var(--panel); z-index: 1; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8em; word-break: break-all; }
+    .pill { display: inline-block; padding: 0.1rem 0.4rem; border-radius: 999px; background: var(--border); font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Airtable base inspector</h1>
+    <p class="sub">
+      Loads tables and fields from the Meta API, resolves linked-record relationships, optionally loads record data (cell values and linked record IDs), and exports JSON.
+      Run <code>npm start</code> in this folder: Node reads <code>.env</code> and calls Airtable from the server (your token never lives in the page).
+    </p>
+
+    <section class="card">
+      <div>
+        <label for="baseId">Base ID</label>
+        <input id="baseId" type="text" placeholder="appXXXXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
+        <p class="hint">From the base URL: airtable.com/<strong>app…</strong>/…</p>
+      </div>
+      <p class="hint" style="margin-top:0.75rem">
+        Put <code>AIRTABLE_PERSONAL_ACCESS_TOKEN=…</code> in <code>.env</code> next to <code>server.mjs</code>, then open the URL printed by <code>npm start</code> (default <code>http://localhost:3847</code>).
+      </p>
+      <div class="checks">
+        <label><input type="checkbox" id="fetchLinkedIds" /> Fetch record data: linked record IDs and <strong>cell values per field</strong> (Data API; needs <span class="pill">data.records:read</span>)</label>
+      </div>
+      <div class="actions">
+        <button type="button" id="btnFetch">Fetch schema</button>
+        <button type="button" id="btnDownload" class="secondary" disabled>Download JSON</button>
+      </div>
+      <div id="status" class="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card" id="resultsSection" hidden>
+      <strong>Preview</strong> <span class="hint" style="display:inline;margin-left:0.35rem">(truncated cells in table; full data in JSON)</span>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>currentTable</th>
+              <th>currentField (fieldId)</th>
+              <th>fieldType</th>
+              <th>linkedToTableId</th>
+              <th>sourceFieldIdInOtherTable</th>
+              <th>linkedRecordIds</th>
+              <th>cellValues (records)</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      /** @param {string} baseId */
+      function assertSafeBaseId(baseId) {
+        const trimmed = (baseId || "").trim();
+        if (!/^app[a-zA-Z0-9]{14}$/.test(trimmed)) {
+          throw new Error("Base ID must look like app + 14 alphanumeric characters (from the Airtable URL).");
+        }
+        return trimmed;
+      }
+
+      /**
+       * @param {string} baseId
+       * @param {boolean} fetchRecordData
+       */
+      async function inspectViaServer(baseId, fetchRecordData) {
+        const res = await fetch("/api/inspect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ baseId: baseId, fetchRecordData: fetchRecordData }),
+        });
+        const text = await res.text();
+        let body = null;
+        try {
+          body = text ? JSON.parse(text) : null;
+        } catch {
+          body = { error: text || "Invalid response" };
+        }
+        if (!res.ok) {
+          const msg = (body && body.error) || res.statusText || "Request failed";
+          throw new Error(msg + " (" + res.status + ")");
+        }
+        return body;
+      }
+
+      function truncateCell(s, max) {
+        if (s == null) return "";
+        const str = String(s);
+        if (str.length <= max) return str;
+        return str.slice(0, max) + "…";
+      }
+
+      /** @type {{ baseId: string, tables: any[], fields: any[] } | null} */
+      let lastPayload = null;
+
+      const el = (id) => document.getElementById(id);
+      const statusEl = el("status");
+      const tbody = el("tbody");
+      const btnFetch = el("btnFetch");
+      const btnDownload = el("btnDownload");
+      const resultsSection = el("resultsSection");
+
+      function setStatus(msg, kind) {
+        statusEl.textContent = msg || "";
+        statusEl.className = "status" + (kind === "ok" ? " ok" : kind === "err" ? " err" : "");
+      }
+
+      setStatus("Run npm start, then fetch a base. Token stays in .env on the server.", "");
+
+      btnFetch.addEventListener("click", async () => {
+        btnFetch.disabled = true;
+        btnDownload.disabled = true;
+        lastPayload = null;
+        resultsSection.hidden = true;
+        tbody.innerHTML = "";
+
+        try {
+          const baseId = assertSafeBaseId(el("baseId").value);
+          setStatus("Contacting local server…", "");
+
+          const data = await inspectViaServer(baseId, el("fetchLinkedIds").checked);
+          const tables = data.tables || [];
+          if (!tables.length) {
+            setStatus("No tables returned for this base.", "err");
+            return;
+          }
+
+          lastPayload = {
+            baseId: data.baseId,
+            baseName: data.baseName != null ? data.baseName : null,
+            tables: data.tables,
+            fields: data.fields || [],
+          };
+
+          for (const r of lastPayload.fields) {
+            const tr = document.createElement("tr");
+            const linkedIdsStr =
+              r.linkedRecordIds && r.linkedRecordIds.length
+                ? r.linkedRecordIds.join(", ")
+                : r.fieldType === "multipleRecordLinks"
+                  ? el("fetchLinkedIds").checked
+                    ? "(none found)"
+                    : "(not fetched)"
+                  : "—";
+
+            const cellPreview =
+              r.cellValuesByRecordId && Object.keys(r.cellValuesByRecordId).length
+                ? Object.keys(r.cellValuesByRecordId).length + " records"
+                : el("fetchLinkedIds").checked
+                  ? "(no values in data)"
+                  : "—";
+
+            tr.innerHTML =
+              "<td><code>" +
+              truncateCell(r.currentTableName + " (" + r.currentTable + ")", 80) +
+              "</code></td>" +
+              "<td><code>" +
+              truncateCell(r.currentFieldName + " (" + r.fieldId + ")", 80) +
+              "</code></td>" +
+              "<td>" +
+              truncateCell(r.fieldType, 40) +
+              "</td>" +
+              "<td><code>" +
+              truncateCell(r.linkedToTableId || "—", 60) +
+              "</code></td>" +
+              "<td><code>" +
+              truncateCell(r.sourceFieldIdInOtherTable || "—", 60) +
+              "</code></td>" +
+              "<td><code>" +
+              truncateCell(linkedIdsStr, 120) +
+              "</code></td>" +
+              "<td><code>" +
+              truncateCell(cellPreview, 40) +
+              "</code></td>";
+            tbody.appendChild(tr);
+          }
+
+          resultsSection.hidden = false;
+          btnDownload.disabled = false;
+          const nameBit =
+            lastPayload.baseName != null && String(lastPayload.baseName).trim() !== ""
+              ? " Base: " + lastPayload.baseName + "."
+              : "";
+          setStatus("Done." + nameBit + " Tables: " + tables.length + ", field rows: " + lastPayload.fields.length + ".", "ok");
+        } catch (err) {
+          const msg = err.message || String(err);
+          if (msg === "Failed to fetch" || msg.indexOf("NetworkError") !== -1) {
+            setStatus("Could not reach this app’s server. Run npm start in the project folder and use the URL it prints.", "err");
+          } else {
+            setStatus(msg, "err");
+          }
+        } finally {
+          btnFetch.disabled = false;
+        }
+      });
+
+      btnDownload.addEventListener("click", () => {
+        if (!lastPayload || !lastPayload.fields.length) return;
+        const out = {
+          exportedAt: new Date().toISOString(),
+          baseId: lastPayload.baseId,
+          baseName: lastPayload.baseName != null ? lastPayload.baseName : null,
+          tables: lastPayload.tables,
+          fields: lastPayload.fields,
+        };
+        const blob = new Blob([JSON.stringify(out, null, 2)], {
+          type: "application/json",
+        });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "airtable-base-fields.json";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+    })();
+  </script>
+</body>
+</html>
